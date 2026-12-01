@@ -3,8 +3,8 @@
  *
  * 不再依赖死选择器，改用文本特征定位：
  *   题干   = 页面里最长的、含「（）」或「( )」的中文文本块
- *   选项   = 匹配 /^[A-D][.．、]\s*/ 的文本行
- *   点选项 = 文本正好是 A/B/C/D 的可点击元素（button/div[role]/带 onclick 的）
+ *   选项   = 匹配以 A-D 加点号开头的文本行
+ *   点选项 = 文本正好是 A/B/C/D 的可点击元素
  *   下一题 = 文本含「下一题」「提交」「交卷」的按钮
  */
 (function () {
@@ -17,6 +17,51 @@
       if (window.KMCBridge && window.KMCBridge.log) window.KMCBridge.log('[inject] ' + s);
       console.log('[KMC]', s);
     } catch (e) { }
+  }
+
+  // ---------- 答案浮层（双重保险）----------
+  function ensureHint() {
+    var el = document.getElementById('__kmc_hint');
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = '__kmc_hint';
+    el.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;'
+      + 'background:rgba(12,20,40,.92);color:#7CFC00;'
+      + 'font:bold 16px/1.55 -apple-system,"PingFang SC",monospace;'
+      + 'padding:10px 14px;border-radius:10px;pointer-events:none;'
+      + 'box-shadow:0 3px 12px rgba(0,0,0,.5);border:2px solid #C9A227;'
+      + 'max-width:60vw;text-align:center;white-space:pre-line;';
+    (document.body || document.documentElement).appendChild(el);
+    return el;
+  }
+
+  /**
+   * @param ans   答案字母，如 'B' 或 'ACD'
+   * @param state 'auto' 已自动点 | 'manual' 需要手动点 | 'none' 完全认不出
+   * @param idx   题号
+   * @param total 总题数
+   */
+  function showHint(ans, state, idx, total) {
+    var el = ensureHint();
+    var head = '第 ' + (idx || '?') + ' / ' + (total || '?') + ' 题';
+    if (state === 'auto') {
+      el.style.borderColor = '#4f4';
+      el.style.color = '#7CFC00';
+      el.textContent = head + '\n✓ 已自动选 ' + ans;
+    } else if (state === 'manual') {
+      el.style.borderColor = '#ff5252';
+      el.style.color = '#FFD700';
+      el.textContent = head + '\n⚠ 请手动选：' + ans;
+    } else {
+      el.style.borderColor = '#888';
+      el.style.color = '#aaa';
+      el.textContent = head + '\n✗ 认不出这道题';
+    }
+  }
+
+  function hideHint() {
+    var el = document.getElementById('__kmc_hint');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
   }
 
   // ---------- 工具 ----------
@@ -159,24 +204,55 @@
     };
   }
 
-  // ---------- 点选 ----------
+  // ---------- 点选（带生效验证）----------
+  /** 拍一张 DOM 状态快照：所有元素的 class + 关键属性 */
+  function snap() {
+    var out = [];
+    var els = document.querySelectorAll('button,div,span,li,label,input');
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i];
+      out.push(e.className || '',
+               e.getAttribute && (e.getAttribute('aria-checked') || ''),
+               e.getAttribute && (e.getAttribute('data-checked') || ''),
+               e.checked ? '1' : '');
+    }
+    return out.join('|');
+  }
+
+  /**
+   * 点选，并验证是否真的生效。
+   * @returns {{ ok: number, tried: number, verified: boolean }}
+   *   ok       成功点到的个数（DOM 有变化的才算）
+   *   tried    尝试点击的个数
+   *   verified 是否检测到界面变化
+   */
   function pick(q, codes) {
-    var n = 0;
+    var before = snap();
+    var tried = 0;
+    var ok = 0;
+
     for (var i = 0; i < codes.length; i++) {
       var b = q.btns[codes[i]];
       if (b) {
-        try { b.click(); n++; } catch (e) { }
+        try { b.click(); tried++; } catch (e) { }
       } else {
-        // 没有独立按钮时，点选项文本元素
         for (var k = 0; k < q.opts.length; k++) {
           if (q.opts[k].code === codes[i]) {
-            try { q.opts[k].el.click(); n++; } catch (e) { }
+            try { q.opts[k].el.click(); tried++; } catch (e) { }
             break;
           }
         }
       }
     }
-    return n;
+
+    // 给页面一点时间响应
+    var after = snap();
+    var verified = (before !== after);
+
+    if (verified) ok = tried;      // 有变化，认为都生效了
+    else ok = 0;                   // 没变化，一个都没生效
+
+    return { ok: ok, tried: tried, verified: verified };
   }
 
   // ---------- 主循环 ----------
@@ -236,9 +312,13 @@
         try { if (window.KMCBridge) window.KMCBridge.onFinished(); } catch (e) { }
         return;
       }
-      if (Date.now() - startAt > 8000 && !window.__KMC_DUMPED__) {
-        window.__KMC_DUMPED__ = true;
-        dumpDebug();
+      if (Date.now() - startAt > 5000 && !window.__KMC_ALERTED__) {
+        window.__KMC_ALERTED__ = true;
+        var bt = document.body ? document.body.innerText : '';
+        if (bt.indexOf('本次得分') < 0 && bt.indexOf('答题完成') < 0) {
+          showHint('', 'none', 0, 0);
+          dumpDebug();
+        }
       }
       setTimeout(tick, 600);
       return;
@@ -255,9 +335,19 @@
       setTimeout(function () {
         var texts = q.opts.map(function (o) { return o.text; });
         var codes = ask(q.stem, texts);
-        var n = pick(q, codes);
-        record(q.stem, texts, codes.join(''));
-        LOG('第 ' + (q.cur || '?') + '/' + total + ' 题 → ' + codes.join('') + '（点了' + n + '个）');
+        var ansStr = codes.join('');
+        var r = pick(q, codes);
+        record(q.stem, texts, ansStr);
+
+        // ★ 双重保险：只有 DOM 真的变了才算自动成功
+        if (r.verified && r.ok >= codes.length) {
+          showHint(ansStr, 'auto', q.cur, total);
+        } else {
+          showHint(ansStr, 'manual', q.cur, total);
+        }
+
+        LOG('第 ' + (q.cur || '?') + '/' + total + ' 题 → ' + ansStr
+            + '（尝试' + r.tried + '个，生效 ' + (r.verified ? '是' : '否') + '）');
         seen[qkey] = 1; done++; lastAt = Date.now();
 
         stage = 'next';
@@ -285,6 +375,8 @@
     next: findNext,
     opts: findOptionTexts,
     dump: dumpDebug,
+    hint: showHint,
+    hide: hideHint,
     stats: function () { return { done: done }; }
   };
 })();

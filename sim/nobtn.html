@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模拟答题页</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system,"PingFang SC",sans-serif; background: #4a7fd4; min-height: 100vh; }
+  .hd { background: #3b6fd4; color: #fff; padding: 14px; text-align: center; font-size: 16px; }
+  .pw { background: #fff; margin: 12px; border-radius: 8px; padding: 18px; display: flex; flex-direction: column; min-height: 620px; }
+  .tp { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .tm { background: #dbe8f8; border: 2px solid #2c5aa0; border-radius: 6px; padding: 6px 10px; font-size: 18px; font-family: monospace; }
+  .ty { flex: 1; background: #2f6fd8; color: #fff; border-radius: 6px; padding: 8px; text-align: center; font-size: 17px; }
+  .ty small { display: block; font-size: 14px; opacity: .9; }
+  .stem { font-size: 17px; line-height: 1.75; color: #222; margin-bottom: 22px; }
+  .opts { font-size: 16px; line-height: 2.1; color: #333; }
+  .opts div { padding: 2px 0; }
+  .keys { margin-top: auto; display: flex; gap: 10px; padding: 16px 0; }
+  .keys button { flex: 1; padding: 16px 0; font-size: 20px; background: #f0f0f0; border: none; border-radius: 6px; color: #8b3a3a; cursor: pointer; }
+  .keys button.on { background: #2f6fd8; color: #fff; }
+  .nx { display: block; width: 60%; margin: 8px auto 20px; padding: 16px; font-size: 18px; background: #2f6fd8; color: #fff; border: none; border-radius: 30px; cursor: pointer; }
+  #dbg { position: fixed; left: 0; right: 0; bottom: 0; height: 26vh; overflow: auto; background: #101010; color: #3f3; font: 12px/1.5 monospace; padding: 10px; white-space: pre-wrap; border-top: 3px solid #f00; }
+.k { flex:1; padding:16px 0; font-size:20px; background:#f0f0f0; border-radius:6px; color:#8b3a3a; text-align:center; }
+</style>
+</head>
+<body>
+<div class="hd">欧阳开朗 | 努力伶俐水獭探险</div>
+<div class="pw">
+  <div class="tp">
+    <div class="tm">29:41</div>
+    <div class="ty">单选题<small>1/80</small></div>
+  </div>
+  <p class="stem">1.“三个代表”重要思想反映了当代世界和中国的发展变化对党和国家工作的新要求，是加强和改进党的建设、推进我国社会主义自我完善和发展的强大理论武器，是党和国家必须长期坚持的（ ）。</p>
+  <div class="opts">
+    <div>A. 核心思想</div>
+    <div>B. 指导思想</div>
+    <div>C. 根本思想</div>
+    <div>D. 重要思想</div>
+  </div>
+  <div class="keys">
+    <div class="k">A</div>
+    <div class="k">B</div>
+    <div class="k">C</div>
+    <div class="k">D</div>
+  </div>
+  <div class="nx">下一题</div>
+</div>
+<div id="dbg">(等待脚本…)</div>
+
+<script>
+window.__log = ['[boot] ' + new Date().toISOString().slice(11,19)];
+window.onerror = function(m,s,l,c){ window.__log.push('[ERROR] '+m+' @'+(s||'').split('/').pop()+':'+l); };
+
+// 记录点击
+document.addEventListener('click', function(e){
+  var t = e.target;
+  if (t.tagName === 'BUTTON') window.__log.push('[click] ' + (t.textContent||t.getAttribute('data-k')));
+}, true);
+
+window.KMCBridge = {
+  log: function(s){ window.__log.push(String(s).slice(0,220)); },
+  getDurationMs: function(){ return '660000'; },
+  solve: function(stem, optsJson){
+    window.__log.push('[solve] 题干=' + String(stem).slice(0,26));
+    return String(stem).indexOf('三个代表') >= 0 ? 'B' : 'A';
+  },
+  record: function(stem, optsJson, ans){
+    window.__log.push('[record] ' + String(stem).slice(0,16) + ' => ' + ans);
+  },
+  onFinished: function(){ window.__log.push('[finished]'); }
+};
+</script>
+
+<script src="./kboot.js?v=101"></script>
+
+<script>
+setInterval(function(){
+  var d = document.getElementById('dbg');
+  if (d) d.textContent = window.__log.slice(-40).join('\n') || '(空)';
+}, 400);
+window.addEventListener('load', function(){
+  setTimeout(function(){
+    // 12 秒后自动 dump 一次诊断
+    try { if (window.__KMC__ && window.__KMC__.dump) window.__KMC__.dump(); } catch(e){}
+  }, 12000);
+});
+</script>
+</body>
+</html>
